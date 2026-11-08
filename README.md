@@ -147,13 +147,6 @@ Some empirical/physical assets referenced in the manuscript are governed by thir
 Licensed under the **Apache License, Version 2.0** ([`LICENSE`](LICENSE)).
 
 ```bibtex
-@article{alam2026authenticated,
-  author={Alam, Md Newaz and Khor, Jing Huey and P'ng, Nicholas Cheah Yet and Low, Siow Yong and Sidorov, Michail},
-  journal={IEEE Sensors Journal},
-  title={Authenticated Transaction-State Recovery for Blockchain-Auditable Federated Learning on Resource-Constrained BLE Sensor Nodes},
-  year={2026},
-  doi={10.1109/JSEN.2026.xxxxxxx}
-}
 
 @misc{alam2026proverif,
   author={Alam, Md. Newaz},
