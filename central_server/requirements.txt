@@ -1,0 +1,5 @@
+flask==3.0.3
+web3==6.20.1
+eth-account==0.13.1
+numpy==2.1.1
+requests==2.32.3

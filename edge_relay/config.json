@@ -1,0 +1,17 @@
+{
+  "__comment__": "DEVELOPMENT / TESTBED CONFIGURATION ONLY - Replace keys using scripts/generate_testbed_keys.py before production",
+  "client_name": "BLE-FL-Client-1",
+  "ble_service_uuid": "19b10000-e8f2-537e-4f6c-d104768a1214",
+  "ble_char_model_update_uuid": "19b10001-e8f2-537e-4f6c-d104768a1214",
+  "ble_char_resync_uuid": "19b10002-e8f2-537e-4f6c-d104768a1214",
+  "ble_char_global_model_uuid": "19b10003-e8f2-537e-4f6c-d104768a1214",
+  "central_server_url": "http://127.0.0.1:8000/api/v1/update",
+  "central_server_global_url": "http://127.0.0.1:8000/api/v1/global_model",
+  "sepolia_rpc_url": "https://rpc.sepolia.org",
+  "contract_address": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+  "preshared_ks_hex": "2b7e151628aed2a6abf7158809cf4f3c762e7160f38b4da56a784d9045190cfe",
+  "client_wallet_address": "0x77511Db54dA79a69A89bf185418D95b9e4190774",
+  "poll_interval_s": 1.0,
+  "confirm_timeout_s": 18.0,
+  "state_file": "relay_state.json"
+}

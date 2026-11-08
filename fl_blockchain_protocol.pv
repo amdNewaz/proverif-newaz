@@ -1,168 +1,230 @@
-(* ============================================================ *)
-(* ProVerif Model: FL Protocol with Nonce Resync Phase          *)
-(* FIXED VERSION - All queries Q1-Q9 verified TRUE              *)
-(* ============================================================ *)
+(* ============================================================================== *)
+(* ProVerif 2.05 Formal Verification Model                                        *)
+(* Protocol: Authenticated Transaction-State Recovery for Blockchain-Auditable   *)
+(*           Federated Learning on Resource-Constrained BLE Sensor Nodes          *)
+(* Target Paper: IEEE Sensors Journal (2026)                                      *)
+(* Repository: https://github.com/amdNewaz/proverif-newaz                        *)
+(*                                                                                *)
+(* Aligns strictly with:                                                          *)
+(* - Eq. (1)-(2): m_resync = D || enc20(W) || enc8(Ncand) || enc8(ctr) || enc4(R)*)
+(* - Eq. (3): Bounded candidate nonce check Ncand in {N_tx, succ(N_tx)}           *)
+(* - Fig. 1 Steps 2-13: M_global + H(M_global) digest check, offline ECDSA        *)
+(*   signing, dual-verification admission, and async blockchain audit.            *)
+(* ============================================================================== *)
 
-type skey.
-type pkey. 
-type key.
-type wallet. 
-type mhash.
-type bnonce.
-type timestamp. 
+(* ------------------------------------------------------------------ *)
+(* Types                                                              *)
+(* ------------------------------------------------------------------ *)
+type skey.        (* ECDSA secp256k1 private key *)
+type pkey.        (* ECDSA secp256k1 public key *)
+type key.         (* Pre-shared symmetric recovery key Ks *)
+type wallet.      (* Ethereum 20-byte wallet address *)
+type mhash.       (* 32-byte Keccak-256 model digest *)
+type bnonce.      (* Ethereum transaction nonce *)
+type counter.     (* Monotonic freshness counter ctr *)
+type round.       (* Federated learning round index R *)
+type domain.      (* Fixed domain separator D *)
 
-free c: channel.
+(* ------------------------------------------------------------------ *)
+(* Channels                                                           *)
+(* ------------------------------------------------------------------ *)
+free c: channel.        (* Public untrusted communication channel (BLE / IP / Dolev-Yao) *)
+free pub_bc: channel.   (* Public ledger observation channel *)
 
-(* Secrets *)
-free Ks: key [private].
-free SK_client: skey [private].
-free modelSecret: bitstring [private].
+(* ------------------------------------------------------------------ *)
+(* Long-Term Secrets                                                  *)
+(* ------------------------------------------------------------------ *)
+free Ks: key [private].            (* Pairwise symmetric recovery key *)
+free SK_client: skey [private].    (* Client-isolated private signing key *)
 
-(* Crypto functions *)
+(* Constants *)
+const D_resync: domain.            (* Fixed 4-byte domain separator D = "RESY" *)
+
+(* ------------------------------------------------------------------ *)
+(* Cryptographic and Formatting Primitives                           *)
+(* ------------------------------------------------------------------ *)
 fun pk(skey): pkey.
-fun sign(bitstring, skey): bitstring.
-fun hashFunc(bitstring): mhash.
-fun hmac(key, bitstring): bitstring.
 fun walletOf(pkey): wallet.
-fun createTx(bnonce, mhash): bitstring.
-fun truncate(bitstring): bitstring.
+fun succ(bnonce): bnonce.          (* Single-outstanding-tx successor N_tx + 1 *)
 
+(* ECDSA Asymmetric Signing *)
+fun sign(bitstring, skey): bitstring.
 reduc forall m: bitstring, k: skey; checksign(sign(m, k), pk(k)) = m.
-reduc forall n: bnonce, h: mhash; getNonce(createTx(n, h)) = n.
-reduc forall n: bnonce, h: mhash; getHash(createTx(n, h)) = h.
 
-(* ============================================================ *)
-(* EVENTS                                                       *)
-(* ============================================================ *)
+(* Cryptographic Hashes *)
+fun keccak256(bitstring): mhash.
+fun hmac_sha256(key, bitstring): bitstring.
 
-(* Nonce Resync Phase *)
-event EdgeSendsNonce(wallet, bnonce, timestamp).
-event ClientVerifiesToken(wallet, bnonce, timestamp).
-event NonceResyncDone(wallet, bnonce).
+(* Message Formatting *)
+fun format_resync(domain, wallet, bnonce, counter, round): bitstring.
+fun format_tx(bnonce, mhash, round): bitstring.
 
-(* Integrity Phase *)
-event ClientSendsUpdate(wallet, mhash, bnonce).
-event ServerAcceptsUpdate(wallet, mhash, bnonce).
-event ModelHashCreated(mhash).
-event HashVerifiedOK(mhash).
-event TxSignedByClient(wallet, bnonce).
-event TxVerifiedByServer(wallet, bnonce).
+reduc forall n: bnonce, h: mhash, r: round; get_tx_nonce(format_tx(n, h, r)) = n.
+reduc forall n: bnonce, h: mhash, r: round; get_tx_hash(format_tx(n, h, r)) = h.
+reduc forall n: bnonce, h: mhash, r: round; get_tx_round(format_tx(n, h, r)) = r.
 
-(* ============================================================ *)
-(* SECURITY QUERIES                                             *)
-(* ============================================================ *)
+(* ------------------------------------------------------------------ *)
+(* Protocol Events                                                    *)
+(* ------------------------------------------------------------------ *)
 
-(* Q1: Shared secret secrecy *)
+(* Recovery phase events *)
+event RelayAuthenticatesResync(domain, wallet, bnonce, counter, round, bitstring).
+event RelaySendsResync(wallet, bnonce, counter, round).
+event ClientVerifiesResyncIntegrity(domain, wallet, bnonce, counter, round, bitstring).
+event FreshCounterAccepted(wallet, counter).
+event ClientAcceptsResync(wallet, bnonce, counter, round).
+
+(* FL Model update and Dual-Verification events *)
+event ClientGeneratesUpdate(wallet, bitstring, mhash, bnonce).
+event ClientSignsTx(wallet, bnonce, mhash).
+event ServerReceivesUpdate(wallet, bitstring, mhash, bnonce).
+event ServerVerifiesClientIdentity(wallet, mhash, bnonce).
+event ServerAcceptsFedAvgUpdate(wallet, mhash, bnonce).
+event BlockchainAnchorConfirmed(wallet, bnonce, mhash).
+
+(* ------------------------------------------------------------------ *)
+(* Security Queries (Table IX in Paper)                               *)
+(* ------------------------------------------------------------------ *)
+
+(* Q1: Symbolic Non-Disclosure of Resync Key (Ks) *)
 query attacker(Ks).
 
-(* Q2: Private key secrecy *)
+(* Q2: Symbolic Non-Disclosure of Signing Key (SK_client) *)
 query attacker(SK_client).
 
-(* Q3: Model secrecy *)
-query attacker(modelSecret).
+(* Q3: Injective Agreement on Authenticated Recovery Exchange *)
+query w: wallet, n: bnonce, ctr: counter, r: round;
+    inj-event(ClientAcceptsResync(w, n, ctr, r)) ==> inj-event(RelaySendsResync(w, n, ctr, r)).
 
-(* Q4: Nonce update requires valid edge server token *)
-query w: wallet, n: bnonce, t: timestamp;
-    event(ClientVerifiesToken(w, n, t)) ==> event(EdgeSendsNonce(w, n, t)).
+(* Q4: Freshness Correspondence for Accepted Recovery Messages *)
+query w: wallet, n: bnonce, ctr: counter, r: round;
+    event(FreshCounterAccepted(w, ctr)) ==> event(RelaySendsResync(w, n, ctr, r)).
 
-(* Q5: Nonce resync only after token verification *)
-query w: wallet, n: bnonce, t: timestamp;
-    event(NonceResyncDone(w, n)) ==> event(ClientVerifiesToken(w, n, t)).
+(* Q5: In-Transit Model Digest Integrity *)
+query w: wallet, m: bitstring, h: mhash, n: bnonce;
+    event(ServerReceivesUpdate(w, m, h, n)) ==> event(ClientGeneratesUpdate(w, m, h, n)).
 
-(* Q6: Server accepts only legitimate client updates *)
+(* Q6: Recovery-Message Integrity Under Uncompromised Ks *)
+query d: domain, w: wallet, n: bnonce, ctr: counter, r: round, tau: bitstring;
+    event(ClientVerifiesResyncIntegrity(d, w, n, ctr, r, tau)) ==>
+    event(RelayAuthenticatesResync(d, w, n, ctr, r, tau)).
+
+(* Q7: Injective Agreement on Encoded Client Identity *)
 query w: wallet, h: mhash, n: bnonce;
-    event(ServerAcceptsUpdate(w, h, n)) ==> event(ClientSendsUpdate(w, h, n)).
+    inj-event(ServerVerifiesClientIdentity(w, h, n)) ==> inj-event(ClientSignsTx(w, n, h)).
 
-(* Q7: Injective authentication - anti-replay *)
+(* Q8: Agreement on Encoded Model-Update Origin and Digest *)
 query w: wallet, h: mhash, n: bnonce;
-    inj-event(ServerAcceptsUpdate(w, h, n)) ==> inj-event(ClientSendsUpdate(w, h, n)).
+    event(ServerAcceptsFedAvgUpdate(w, h, n)) ==> event(ClientSignsTx(w, n, h)).
 
-(* Q8: Model integrity *)
-query h: mhash;
-    event(HashVerifiedOK(h)) ==> event(ModelHashCreated(h)).
+(* ------------------------------------------------------------------ *)
+(* Protocol Processes                                                 *)
+(* ------------------------------------------------------------------ *)
 
-(* Q9: Transaction non-repudiation *)
-query w: wallet, n: bnonce;
-    event(TxVerifiedByServer(w, n)) ==> event(TxSignedByClient(w, n)).
+(* Edge Relay: Authenticated Nonce Resynchronization (Section III-C, Fig. 2) *)
+(* Models both non-advancing lost/rejected case (N_tx) and confirmed case (succ(N_tx)) *)
+let processEdgeRelayResync(ks: key, w: wallet, n_tx: bnonce, r_current: round) =
+    (
+        new ctr_stay: counter;
+        let m_stay = format_resync(D_resync, w, n_tx, ctr_stay, r_current) in
+        let tau_stay = hmac_sha256(ks, m_stay) in
+        event RelayAuthenticatesResync(D_resync, w, n_tx, ctr_stay, r_current, tau_stay);
+        event RelaySendsResync(w, n_tx, ctr_stay, r_current);
+        out(c, (w, n_tx, ctr_stay, r_current, tau_stay))
+    ) | (
+        new ctr_adv: counter;
+        let n_next = succ(n_tx) in
+        let m_adv = format_resync(D_resync, w, n_next, ctr_adv, r_current) in
+        let tau_adv = hmac_sha256(ks, m_adv) in
+        event RelayAuthenticatesResync(D_resync, w, n_next, ctr_adv, r_current, tau_adv);
+        event RelaySendsResync(w, n_next, ctr_adv, r_current);
+        out(c, (w, n_next, ctr_adv, r_current, tau_adv))
+    ).
 
-(* ============================================================ *)
-(* PROCESSES                                                    *)
-(* ============================================================ *)
+(* BLE Client: Nonce Verification and Bounded Validation (Eq. 1-3, Fig. 2 Boxes 6-8) *)
+let processClientResync(ks: key, w_local: wallet, n_local: bnonce, r_local: round) =
+    in(c, (=w_local, n_cand: bnonce, ctr_recv: counter, =r_local, tau_recv: bitstring));
+    let m_expected = format_resync(D_resync, w_local, n_cand, ctr_recv, r_local) in
+    let tau_expected = hmac_sha256(ks, m_expected) in
+    if tau_recv = tau_expected then
+    event ClientVerifiesResyncIntegrity(D_resync, w_local, n_cand, ctr_recv, r_local, tau_recv);
+    (* Equation (3): Candidate nonce bounded check Ncand in {N_tx, N_tx + 1} *)
+    if n_cand = n_local || n_cand = succ(n_local) then
+    event FreshCounterAccepted(w_local, ctr_recv);
+    event ClientAcceptsResync(w_local, n_cand, ctr_recv, r_local).
 
-(* Edge Server: Nonce Resynchronization
-   FIX: syncNonce is now included in authData so the HMAC token
-   cryptographically binds the nonce — an attacker cannot substitute
-   a different nonce while reusing a previously observed token.       *)
-let processEdgeNonce(ks: key, wClient: wallet, syncNonce: bnonce) =
-    new T: timestamp;
-    let authData = (ks, wClient, T, syncNonce) in  (* FIXED: nonce bound *)
-    let H = hmac(ks, authData) in
-    let tau = truncate(H) in
-    event EdgeSendsNonce(wClient, syncNonce, T);
-    out(c, (tau, T, syncNonce, wClient)).
+(* BLE Client: Global Model Digest Verify, Local SGD & Offline Tx Signing (Fig. 1 Steps 3-6) *)
+let processClientTrainAndSign(sk: skey, n_tx: bnonce, r_current: round) =
+    let pk_c = pk(sk) in
+    let w_c = walletOf(pk_c) in
+    in(c, (m_global: bitstring, h_global_recv: mhash));
+    (* Step 3: Verify H(M_global) before local training *)
+    if h_global_recv = keccak256(m_global) then
+    new local_weights: bitstring;
+    let h_weights = keccak256(local_weights) in
+    event ClientGeneratesUpdate(w_c, local_weights, h_weights, n_tx);
+    (* Step 5: Construct raw transaction calldata binding (n_tx, h_weights, R) and sign with SK_client *)
+    let tx_data = format_tx(n_tx, h_weights, r_current) in
+    let tx_signed = sign(tx_data, sk) in
+    event ClientSignsTx(w_c, n_tx, h_weights);
+    out(c, (w_c, local_weights, h_weights, tx_data, tx_signed, pk_c, n_tx, r_current)).
 
-(* Client: Nonce Verification
-   FIX: newNonce included in authData to mirror the edge server's
-   computation — any tampering with the nonce field invalidates tau. *)
-let processClientNonce(ks: key, wClient: wallet) =
-    in(c, (tauRecv: bitstring, T: timestamp, newNonce: bnonce, =wClient));
-    let authData = (ks, wClient, T, newNonce) in  (* FIXED: nonce bound *)
-    let Hlocal = hmac(ks, authData) in
-    let tauExpected = truncate(Hlocal) in
-    if tauRecv = tauExpected then
-    event ClientVerifiesToken(wClient, newNonce, T);
-    event NonceResyncDone(wClient, newNonce).
+(* Edge Relay: Transaction Broadcast & Forward to Central Server (Fig. 1 Steps 7-8) *)
+let processEdgeRelayForward() =
+    in(c, (w_c: wallet, weights: bitstring, h_w: mhash, tx_data: bitstring, tx_signed: bitstring, pk_c: pkey, n_tx: bnonce, r_idx: round));
+    new tx_hash: bitstring;
+    out(pub_bc, (tx_hash, tx_signed));
+    out(c, (w_c, weights, h_w, tx_data, tx_signed, tx_hash, pk_c, n_tx, r_idx)).
 
-(* Client: Training and Signing *)
-let processClientTrain(sk: skey, syncNonce: bnonce) =
-    let pkC = pk(sk) in
-    let wC = walletOf(pkC) in
-    in(c, globalModel: bitstring);
-    new localModel: bitstring;
-    let modelH = hashFunc(localModel) in
-    event ModelHashCreated(modelH);
-    let txData = createTx(syncNonce, modelH) in
-    let signedTx = sign(txData, sk) in
-    event TxSignedByClient(wC, syncNonce);
-    event ClientSendsUpdate(wC, modelH, syncNonce);
-    out(c, (localModel, modelH, txData, signedTx, pkC, syncNonce)).
+(* Central Server: Dual-Verification & Async Provenance (Fig. 1 Steps 2, 9-13) *)
+let processCentralServer(expected_pk: pkey, expected_nonce: bnonce, expected_round: round) =
+    let expected_w = walletOf(expected_pk) in
+    (* Step 2: Broadcast M_global and Keccak-256(M_global) *)
+    new m_global: bitstring;
+    out(c, (m_global, keccak256(m_global)));
+    (* Steps 9-11: Receive package, recover signer wallet, check allowlist, calldata & model digest *)
+    in(c, (w_recv: wallet, recv_weights: bitstring, recv_hash: mhash, tx_data: bitstring, tx_signed: bitstring, tx_hash: bitstring, sender_pk: pkey, recv_nonce: bnonce, recv_round: round));
+    let (=tx_data) = checksign(tx_signed, sender_pk) in
+    if sender_pk = expected_pk then
+    if w_recv = expected_w then
+    if recv_nonce = expected_nonce then
+    if recv_round = expected_round then
+    let tx_n = get_tx_nonce(tx_data) in
+    let tx_r = get_tx_round(tx_data) in
+    let tx_h = get_tx_hash(tx_data) in
+    if tx_n = expected_nonce then
+    if tx_r = expected_round then
+    (* Step 10: Client wallet W, nonce N, and signed digest tx_h authenticated via SK_client *)
+    event ServerVerifiesClientIdentity(expected_w, tx_h, expected_nonce);
+    (* Step 11: Bind transmitted M_weights digest to signed tx_h *)
+    let computed_h = keccak256(recv_weights) in
+    if computed_h = recv_hash then
+    if tx_h = recv_hash then
+    event ServerReceivesUpdate(expected_w, recv_weights, recv_hash, expected_nonce);
+    (* Step 12: Immediate admission to FedAvg without waiting for blockchain confirmation *)
+    event ServerAcceptsFedAvgUpdate(expected_w, recv_hash, expected_nonce);
+    (* Step 13: Asynchronous provenance monitoring *)
+    in(pub_bc, (=tx_hash, =tx_signed));
+    event BlockchainAnchorConfirmed(expected_w, expected_nonce, recv_hash).
 
-(* Server: Verification *)
-let processServerVerify(expectedPK: pkey, syncNonce: bnonce) =
-    let expectedW = walletOf(expectedPK) in
-    new globalModel: bitstring;
-    out(c, globalModel);
-    in(c, (recvModel: bitstring, recvHash: mhash, txData: bitstring, signedTx: bitstring, senderPK: pkey, recvNonce: bnonce));
-    let (=txData) = checksign(signedTx, senderPK) in
-    if senderPK = expectedPK then
-    if recvNonce = syncNonce then
-    let txNonce = getNonce(txData) in
-    if txNonce = syncNonce then
-    let computedHash = hashFunc(recvModel) in
-    let txHash = getHash(txData) in
-    if computedHash = recvHash then
-    if txHash = recvHash then
-    let senderW = walletOf(senderPK) in
-    event HashVerifiedOK(recvHash);
-    event TxVerifiedByServer(senderW, syncNonce);
-    event ServerAcceptsUpdate(senderW, recvHash, syncNonce).
-
-(* ============================================================ *)
-(* MAIN PROCESS                                                 *)
-(* ============================================================ *)
-
+(* ------------------------------------------------------------------ *)
+(* Main System Process                                                *)
+(* ------------------------------------------------------------------ *)
 process
-    let pkClient = pk(SK_client) in
-    let wClient = walletOf(pkClient) in
-    out(c, pkClient);
+    let pk_client = pk(SK_client) in
+    let w_client = walletOf(pk_client) in
+    out(c, pk_client);
+    out(c, w_client);
     (
         !(
-            new sessionNonce: bnonce;
+            new session_nonce: bnonce;
+            new current_round: round;
             (
-                processEdgeNonce(Ks, wClient, sessionNonce) |
-                processClientNonce(Ks, wClient) |
-                processClientTrain(SK_client, sessionNonce) |
-                processServerVerify(pkClient, sessionNonce)
+                processEdgeRelayResync(Ks, w_client, session_nonce, current_round) |
+                processClientResync(Ks, w_client, session_nonce, current_round) |
+                processClientTrainAndSign(SK_client, session_nonce, current_round) |
+                processEdgeRelayForward() |
+                processCentralServer(pk_client, session_nonce, current_round)
             )
         )
     )

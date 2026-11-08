@@ -1,0 +1,7 @@
+numpy==2.1.1
+requests==2.32.3
+# Optional hardware/chain/web runtime packages (see tier requirements.txt files):
+# bleak==0.22.3
+# web3==6.20.1
+# eth-account==0.13.1
+# flask==3.0.3

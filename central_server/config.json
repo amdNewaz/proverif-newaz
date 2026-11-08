@@ -1,0 +1,14 @@
+{
+  "__comment__": "DEVELOPMENT / TESTBED ALLOWLIST ONLY - Wallet 0x7751... matches arduino_client/config.h CLIENT_SECP256K1_SK",
+  "host": "127.0.0.1",
+  "port": 8000,
+  "sepolia_rpc_url": "https://rpc.sepolia.org",
+  "contract_address": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+  "chain_id": 11155111,
+  "expected_clients_per_round": 1,
+  "client_allowlist": [
+    "0x77511Db54dA79a69A89bf185418D95b9e4190774",
+    "0x2B5AD5C4795c026514f8317c7a215E218DcCD6cF",
+    "0x6813Eb9362372EEF6200f3b1dbC3f819671cBA69"
+  ]
+}

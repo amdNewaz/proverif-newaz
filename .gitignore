@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+*.bin
+*.o
+venv/
+.venv/
+edge_relay/relay_state.json
+relay_state.json
+tests/cpp_interop_harness
+cpp_interop_harness
+build/
+dist/

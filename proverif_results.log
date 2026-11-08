@@ -1,0 +1,297 @@
+Process 0 (that is, the initial process):
+{1}let pk_client: pkey = pk(SK_client) in
+{2}let w_client: wallet = walletOf(pk_client) in
+{3}out(c, pk_client);
+{4}out(c, w_client);
+{5}!
+{6}new session_nonce: bnonce;
+{7}new current_round: round;
+(
+    {8}let ks: key = Ks in
+    {9}let n_tx: bnonce = session_nonce in
+    {10}let r_current: round = current_round in
+    (
+        {11}new ctr_stay: counter;
+        {12}let m_stay: bitstring = format_resync(D_resync,w_client,n_tx,ctr_stay,r_current) in
+        {13}let tau_stay: bitstring = hmac_sha256(ks,m_stay) in
+        {14}event RelayAuthenticatesResync(D_resync,w_client,n_tx,ctr_stay,r_current,tau_stay);
+        {15}event RelaySendsResync(w_client,n_tx,ctr_stay,r_current);
+        {16}out(c, (w_client,n_tx,ctr_stay,r_current,tau_stay))
+    ) | (
+        {17}new ctr_adv: counter;
+        {18}let n_next: bnonce = succ(n_tx) in
+        {19}let m_adv: bitstring = format_resync(D_resync,w_client,n_next,ctr_adv,r_current) in
+        {20}let tau_adv: bitstring = hmac_sha256(ks,m_adv) in
+        {21}event RelayAuthenticatesResync(D_resync,w_client,n_next,ctr_adv,r_current,tau_adv);
+        {22}event RelaySendsResync(w_client,n_next,ctr_adv,r_current);
+        {23}out(c, (w_client,n_next,ctr_adv,r_current,tau_adv))
+    )
+) | (
+    {24}let ks_1: key = Ks in
+    {25}let n_local: bnonce = session_nonce in
+    {26}let r_local: round = current_round in
+    {27}in(c, (=w_client,n_cand: bnonce,ctr_recv: counter,=r_local,tau_recv: bitstring));
+    {28}let m_expected: bitstring = format_resync(D_resync,w_client,n_cand,ctr_recv,r_local) in
+    {29}let tau_expected: bitstring = hmac_sha256(ks_1,m_expected) in
+    {30}if (tau_recv = tau_expected) then
+    {31}event ClientVerifiesResyncIntegrity(D_resync,w_client,n_cand,ctr_recv,r_local,tau_recv);
+    {32}if ((n_cand = n_local) || (n_cand = succ(n_local))) then
+    {33}event FreshCounterAccepted(w_client,ctr_recv);
+    {34}event ClientAcceptsResync(w_client,n_cand,ctr_recv,r_local)
+) | (
+    {35}let sk: skey = SK_client in
+    {36}let n_tx_1: bnonce = session_nonce in
+    {37}let r_current_1: round = current_round in
+    {38}let pk_c: pkey = pk(sk) in
+    {39}let w_c: wallet = walletOf(pk_c) in
+    {40}in(c, (m_global: bitstring,h_global_recv: mhash));
+    {41}if (h_global_recv = keccak256(m_global)) then
+    {42}new local_weights: bitstring;
+    {43}let h_weights: mhash = keccak256(local_weights) in
+    {44}event ClientGeneratesUpdate(w_c,local_weights,h_weights,n_tx_1);
+    {45}let tx_data: bitstring = format_tx(n_tx_1,h_weights,r_current_1) in
+    {46}let tx_signed: bitstring = sign(tx_data,sk) in
+    {47}event ClientSignsTx(w_c,n_tx_1,h_weights);
+    {48}out(c, (w_c,local_weights,h_weights,tx_data,tx_signed,pk_c,n_tx_1,r_current_1))
+) | (
+    {49}in(c, (w_c_1: wallet,weights: bitstring,h_w: mhash,tx_data_1: bitstring,tx_signed_1: bitstring,pk_c_1: pkey,n_tx_2: bnonce,r_idx: round));
+    {50}new tx_hash: bitstring;
+    {51}out(pub_bc, (tx_hash,tx_signed_1));
+    {52}out(c, (w_c_1,weights,h_w,tx_data_1,tx_signed_1,tx_hash,pk_c_1,n_tx_2,r_idx))
+) | (
+    {53}let expected_nonce: bnonce = session_nonce in
+    {54}let expected_round: round = current_round in
+    {55}let expected_w: wallet = walletOf(pk_client) in
+    {56}new m_global_1: bitstring;
+    {57}out(c, (m_global_1,keccak256(m_global_1)));
+    {58}in(c, (w_recv: wallet,recv_weights: bitstring,recv_hash: mhash,tx_data_2: bitstring,tx_signed_2: bitstring,tx_hash_1: bitstring,sender_pk: pkey,recv_nonce: bnonce,recv_round: round));
+    {59}let =tx_data_2 = checksign(tx_signed_2,sender_pk) in
+    {60}if (sender_pk = pk_client) then
+    {61}if (w_recv = expected_w) then
+    {62}if (recv_nonce = expected_nonce) then
+    {63}if (recv_round = expected_round) then
+    {64}let tx_n: bnonce = get_tx_nonce(tx_data_2) in
+    {65}let tx_r: round = get_tx_round(tx_data_2) in
+    {66}let tx_h: mhash = get_tx_hash(tx_data_2) in
+    {67}if (tx_n = expected_nonce) then
+    {68}if (tx_r = expected_round) then
+    {69}event ServerVerifiesClientIdentity(expected_w,tx_h,expected_nonce);
+    {70}let computed_h: mhash = keccak256(recv_weights) in
+    {71}if (computed_h = recv_hash) then
+    {72}if (tx_h = recv_hash) then
+    {73}event ServerReceivesUpdate(expected_w,recv_weights,recv_hash,expected_nonce);
+    {74}event ServerAcceptsFedAvgUpdate(expected_w,recv_hash,expected_nonce);
+    {75}in(pub_bc, (=tx_hash_1,=tx_signed_2));
+    {76}event BlockchainAnchorConfirmed(expected_w,expected_nonce,recv_hash)
+)
+
+--  Process 1 (that is, process 0, with let moved downwards):
+{1}let pk_client: pkey = pk(SK_client) in
+{3}out(c, pk_client);
+{2}let w_client: wallet = walletOf(pk_client) in
+{4}out(c, w_client);
+{5}!
+{6}new session_nonce: bnonce;
+{7}new current_round: round;
+(
+    {10}let r_current: round = current_round in
+    {9}let n_tx: bnonce = session_nonce in
+    {8}let ks: key = Ks in
+    (
+        {11}new ctr_stay: counter;
+        {12}let m_stay: bitstring = format_resync(D_resync,w_client,n_tx,ctr_stay,r_current) in
+        {13}let tau_stay: bitstring = hmac_sha256(ks,m_stay) in
+        {14}event RelayAuthenticatesResync(D_resync,w_client,n_tx,ctr_stay,r_current,tau_stay);
+        {15}event RelaySendsResync(w_client,n_tx,ctr_stay,r_current);
+        {16}out(c, (w_client,n_tx,ctr_stay,r_current,tau_stay))
+    ) | (
+        {17}new ctr_adv: counter;
+        {18}let n_next: bnonce = succ(n_tx) in
+        {19}let m_adv: bitstring = format_resync(D_resync,w_client,n_next,ctr_adv,r_current) in
+        {20}let tau_adv: bitstring = hmac_sha256(ks,m_adv) in
+        {21}event RelayAuthenticatesResync(D_resync,w_client,n_next,ctr_adv,r_current,tau_adv);
+        {22}event RelaySendsResync(w_client,n_next,ctr_adv,r_current);
+        {23}out(c, (w_client,n_next,ctr_adv,r_current,tau_adv))
+    )
+) | (
+    {26}let r_local: round = current_round in
+    {27}in(c, (=w_client,n_cand: bnonce,ctr_recv: counter,=r_local,tau_recv: bitstring));
+    {28}let m_expected: bitstring = format_resync(D_resync,w_client,n_cand,ctr_recv,r_local) in
+    {24}let ks_1: key = Ks in
+    {29}let tau_expected: bitstring = hmac_sha256(ks_1,m_expected) in
+    {30}if (tau_recv = tau_expected) then
+    {31}event ClientVerifiesResyncIntegrity(D_resync,w_client,n_cand,ctr_recv,r_local,tau_recv);
+    {25}let n_local: bnonce = session_nonce in
+    {32}if ((n_cand = n_local) || (n_cand = succ(n_local))) then
+    {33}event FreshCounterAccepted(w_client,ctr_recv);
+    {34}event ClientAcceptsResync(w_client,n_cand,ctr_recv,r_local)
+) | (
+    {40}in(c, (m_global: bitstring,h_global_recv: mhash));
+    {41}if (h_global_recv = keccak256(m_global)) then
+    {42}new local_weights: bitstring;
+    {43}let h_weights: mhash = keccak256(local_weights) in
+    {35}let sk: skey = SK_client in
+    {38}let pk_c: pkey = pk(sk) in
+    {39}let w_c: wallet = walletOf(pk_c) in
+    {36}let n_tx_1: bnonce = session_nonce in
+    {44}event ClientGeneratesUpdate(w_c,local_weights,h_weights,n_tx_1);
+    {47}event ClientSignsTx(w_c,n_tx_1,h_weights);
+    {37}let r_current_1: round = current_round in
+    {45}let tx_data: bitstring = format_tx(n_tx_1,h_weights,r_current_1) in
+    {46}let tx_signed: bitstring = sign(tx_data,sk) in
+    {48}out(c, (w_c,local_weights,h_weights,tx_data,tx_signed,pk_c,n_tx_1,r_current_1))
+) | (
+    {49}in(c, (w_c_1: wallet,weights: bitstring,h_w: mhash,tx_data_1: bitstring,tx_signed_1: bitstring,pk_c_1: pkey,n_tx_2: bnonce,r_idx: round));
+    {50}new tx_hash: bitstring;
+    {51}out(pub_bc, (tx_hash,tx_signed_1));
+    {52}out(c, (w_c_1,weights,h_w,tx_data_1,tx_signed_1,tx_hash,pk_c_1,n_tx_2,r_idx))
+) | (
+    {56}new m_global_1: bitstring;
+    {57}out(c, (m_global_1,keccak256(m_global_1)));
+    {58}in(c, (w_recv: wallet,recv_weights: bitstring,recv_hash: mhash,tx_data_2: bitstring,tx_signed_2: bitstring,tx_hash_1: bitstring,sender_pk: pkey,recv_nonce: bnonce,recv_round: round));
+    {59}let =tx_data_2 = checksign(tx_signed_2,sender_pk) in
+    {60}if (sender_pk = pk_client) then
+    {55}let expected_w: wallet = walletOf(pk_client) in
+    {61}if (w_recv = expected_w) then
+    {53}let expected_nonce: bnonce = session_nonce in
+    {62}if (recv_nonce = expected_nonce) then
+    {54}let expected_round: round = current_round in
+    {63}if (recv_round = expected_round) then
+    {64}let tx_n: bnonce = get_tx_nonce(tx_data_2) in
+    {65}let tx_r: round = get_tx_round(tx_data_2) in
+    {66}let tx_h: mhash = get_tx_hash(tx_data_2) in
+    {67}if (tx_n = expected_nonce) then
+    {68}if (tx_r = expected_round) then
+    {69}event ServerVerifiesClientIdentity(expected_w,tx_h,expected_nonce);
+    {70}let computed_h: mhash = keccak256(recv_weights) in
+    {71}if (computed_h = recv_hash) then
+    {72}if (tx_h = recv_hash) then
+    {73}event ServerReceivesUpdate(expected_w,recv_weights,recv_hash,expected_nonce);
+    {74}event ServerAcceptsFedAvgUpdate(expected_w,recv_hash,expected_nonce);
+    {75}in(pub_bc, (=tx_hash_1,=tx_signed_2));
+    {76}event BlockchainAnchorConfirmed(expected_w,expected_nonce,recv_hash)
+)
+
+-- Query not attacker(Ks[]) in process 1.
+Translating the process into Horn clauses...
+select attacker(keccak256(m_global_2))/-5000
+Completing...
+Starting query not attacker(Ks[])
+RESULT not attacker(Ks[]) is true.
+-- Query not attacker(SK_client[]) in process 1.
+Translating the process into Horn clauses...
+select attacker(keccak256(m_global_2))/-5000
+Completing...
+Starting query not attacker(SK_client[])
+RESULT not attacker(SK_client[]) is true.
+-- Query inj-event(ClientAcceptsResync(w,n,ctr,r)) ==> inj-event(RelaySendsResync(w,n,ctr,r)) in process 1.
+Translating the process into Horn clauses...
+select attacker(keccak256(m_global_2))/-5000
+Completing...
+Starting query inj-event(ClientAcceptsResync(w,n,ctr,r)) ==> inj-event(RelaySendsResync(w,n,ctr,r))
+goal reachable: b-inj-event(RelaySendsResync(walletOf(pk(SK_client[])),session_nonce_1,ctr_stay_1,current_round_1),@occ15_1) -> inj-event(ClientAcceptsResync(walletOf(pk(SK_client[])),session_nonce_1,ctr_stay_1,current_round_1),@occ34_1)
+The hypothesis occurs strictly before the conclusion.
+Abbreviations:
+session_nonce_1 = session_nonce[!1 = @sid]
+ctr_stay_1 = ctr_stay[!1 = @sid]
+current_round_1 = current_round[!1 = @sid]
+@occ34_1 = @occ34[tau_recv = hmac_sha256(Ks[],format_resync(D_resync,walletOf(pk(SK_client[])),session_nonce_1,ctr_stay_1,current_round_1)),ctr_recv = ctr_stay_1,n_cand = session_nonce_1,!1 = @sid]
+@occ15_1 = @occ15[!1 = @sid]
+goal reachable: b-inj-event(RelaySendsResync(walletOf(pk(SK_client[])),succ(session_nonce_1),ctr_adv_1,current_round_1),@occ22_1) -> inj-event(ClientAcceptsResync(walletOf(pk(SK_client[])),succ(session_nonce_1),ctr_adv_1,current_round_1),@occ34_1)
+The hypothesis occurs strictly before the conclusion.
+Abbreviations:
+session_nonce_1 = session_nonce[!1 = @sid]
+ctr_adv_1 = ctr_adv[!1 = @sid]
+current_round_1 = current_round[!1 = @sid]
+@occ34_1 = @occ34[tau_recv = hmac_sha256(Ks[],format_resync(D_resync,walletOf(pk(SK_client[])),succ(session_nonce_1),ctr_adv_1,current_round_1)),ctr_recv = ctr_adv_1,n_cand = succ(session_nonce_1),!1 = @sid]
+@occ22_1 = @occ22[!1 = @sid]
+RESULT inj-event(ClientAcceptsResync(w,n,ctr,r)) ==> inj-event(RelaySendsResync(w,n,ctr,r)) is true.
+-- Query event(FreshCounterAccepted(w,ctr)) ==> event(RelaySendsResync(w,n,ctr,r)) in process 1.
+Translating the process into Horn clauses...
+select attacker(keccak256(m_global_2))/-5000
+Completing...
+Starting query event(FreshCounterAccepted(w,ctr)) ==> event(RelaySendsResync(w,n,ctr,r))
+goal reachable: b-event(RelaySendsResync(walletOf(pk(SK_client[])),succ(session_nonce_1),ctr_adv_1,current_round_1)) -> event(FreshCounterAccepted(walletOf(pk(SK_client[])),ctr_adv_1))
+Abbreviations:
+ctr_adv_1 = ctr_adv[!1 = @sid]
+session_nonce_1 = session_nonce[!1 = @sid]
+current_round_1 = current_round[!1 = @sid]
+goal reachable: b-event(RelaySendsResync(walletOf(pk(SK_client[])),session_nonce_1,ctr_stay_1,current_round_1)) -> event(FreshCounterAccepted(walletOf(pk(SK_client[])),ctr_stay_1))
+Abbreviations:
+ctr_stay_1 = ctr_stay[!1 = @sid]
+session_nonce_1 = session_nonce[!1 = @sid]
+current_round_1 = current_round[!1 = @sid]
+RESULT event(FreshCounterAccepted(w,ctr)) ==> event(RelaySendsResync(w,n,ctr,r)) is true.
+-- Query event(ServerReceivesUpdate(w,m,h,n)) ==> event(ClientGeneratesUpdate(w,m,h,n)) in process 1.
+Translating the process into Horn clauses...
+select attacker(keccak256(m_global_2))/-5000
+Completing...
+Starting query event(ServerReceivesUpdate(w,m,h,n)) ==> event(ClientGeneratesUpdate(w,m,h,n))
+goal reachable: b-event(ClientGeneratesUpdate(walletOf(pk(SK_client[])),local_weights_1,keccak256(local_weights_1),session_nonce_1)) && attacker(m_global_2) && attacker(keccak256(m_global_2)) -> event(ServerReceivesUpdate(walletOf(pk(SK_client[])),local_weights_1,keccak256(local_weights_1),session_nonce_1))
+Abbreviations:
+local_weights_1 = local_weights[h_global_recv = keccak256(m_global_2),m_global = m_global_2,!1 = @sid]
+session_nonce_1 = session_nonce[!1 = @sid]
+RESULT event(ServerReceivesUpdate(w,m,h,n)) ==> event(ClientGeneratesUpdate(w,m,h,n)) is true.
+-- Query event(ClientVerifiesResyncIntegrity(d,w,n,ctr,r,tau)) ==> event(RelayAuthenticatesResync(d,w,n,ctr,r,tau)) in process 1.
+Translating the process into Horn clauses...
+select attacker(keccak256(m_global_2))/-5000
+Completing...
+Starting query event(ClientVerifiesResyncIntegrity(d,w,n,ctr,r,tau)) ==> event(RelayAuthenticatesResync(d,w,n,ctr,r,tau))
+goal reachable: b-event(RelayAuthenticatesResync(D_resync,walletOf(pk(SK_client[])),session_nonce_1,ctr_stay_1,current_round_1,hmac_sha256(Ks[],format_resync(D_resync,walletOf(pk(SK_client[])),session_nonce_1,ctr_stay_1,current_round_1)))) -> event(ClientVerifiesResyncIntegrity(D_resync,walletOf(pk(SK_client[])),session_nonce_1,ctr_stay_1,current_round_1,hmac_sha256(Ks[],format_resync(D_resync,walletOf(pk(SK_client[])),session_nonce_1,ctr_stay_1,current_round_1))))
+Abbreviations:
+session_nonce_1 = session_nonce[!1 = @sid]
+ctr_stay_1 = ctr_stay[!1 = @sid]
+current_round_1 = current_round[!1 = @sid]
+goal reachable: b-event(RelayAuthenticatesResync(D_resync,walletOf(pk(SK_client[])),succ(session_nonce_1),ctr_adv_1,current_round_1,hmac_sha256(Ks[],format_resync(D_resync,walletOf(pk(SK_client[])),succ(session_nonce_1),ctr_adv_1,current_round_1)))) -> event(ClientVerifiesResyncIntegrity(D_resync,walletOf(pk(SK_client[])),succ(session_nonce_1),ctr_adv_1,current_round_1,hmac_sha256(Ks[],format_resync(D_resync,walletOf(pk(SK_client[])),succ(session_nonce_1),ctr_adv_1,current_round_1))))
+Abbreviations:
+session_nonce_1 = session_nonce[!1 = @sid]
+ctr_adv_1 = ctr_adv[!1 = @sid]
+current_round_1 = current_round[!1 = @sid]
+RESULT event(ClientVerifiesResyncIntegrity(d,w,n,ctr,r,tau)) ==> event(RelayAuthenticatesResync(d,w,n,ctr,r,tau)) is true.
+-- Query inj-event(ServerVerifiesClientIdentity(w,h,n)) ==> inj-event(ClientSignsTx(w,n,h)) in process 1.
+Translating the process into Horn clauses...
+select attacker(keccak256(m_global_2))/-5000
+Completing...
+Starting query inj-event(ServerVerifiesClientIdentity(w,h,n)) ==> inj-event(ClientSignsTx(w,n,h))
+goal reachable: attacker(recv_weights_1) && attacker(recv_hash_1) && b-inj-event(ClientSignsTx(walletOf(pk(SK_client[])),session_nonce_1,keccak256(local_weights_1)),@occ47_1) && attacker(m_global_2) && attacker(keccak256(m_global_2)) && attacker(tx_hash_2) -> inj-event(ServerVerifiesClientIdentity(walletOf(pk(SK_client[])),keccak256(local_weights_1),session_nonce_1),@occ69_1)
+The 1st, 2nd, 4th, 5th, 6th hypotheses occur before the conclusion.
+The 3rd hypothesis occurs strictly before the conclusion.
+Abbreviations:
+local_weights_1 = local_weights[h_global_recv = keccak256(m_global_2),m_global = m_global_2,!1 = @sid]
+session_nonce_1 = session_nonce[!1 = @sid]
+current_round_1 = current_round[!1 = @sid]
+@occ69_1 = @occ69[recv_round = current_round_1,recv_nonce = session_nonce_1,sender_pk = pk(SK_client[]),tx_hash_1 = tx_hash_2,tx_signed_2 = sign(format_tx(session_nonce_1,keccak256(local_weights_1),current_round_1),SK_client[]),tx_data_2 = format_tx(session_nonce_1,keccak256(local_weights_1),current_round_1),recv_hash = recv_hash_1,recv_weights = recv_weights_1,w_recv = walletOf(pk(SK_client[])),!1 = @sid]
+@occ47_1 = @occ47[h_global_recv = keccak256(m_global_2),m_global = m_global_2,!1 = @sid]
+RESULT inj-event(ServerVerifiesClientIdentity(w,h,n)) ==> inj-event(ClientSignsTx(w,n,h)) is true.
+-- Query event(ServerAcceptsFedAvgUpdate(w,h,n)) ==> event(ClientSignsTx(w,n,h)) in process 1.
+Translating the process into Horn clauses...
+select attacker(keccak256(m_global_2))/-5000
+Completing...
+Starting query event(ServerAcceptsFedAvgUpdate(w,h,n)) ==> event(ClientSignsTx(w,n,h))
+goal reachable: b-event(ClientSignsTx(walletOf(pk(SK_client[])),session_nonce_1,keccak256(local_weights_1))) && attacker(m_global_2) && attacker(keccak256(m_global_2)) -> event(ServerAcceptsFedAvgUpdate(walletOf(pk(SK_client[])),keccak256(local_weights_1),session_nonce_1))
+Abbreviations:
+local_weights_1 = local_weights[h_global_recv = keccak256(m_global_2),m_global = m_global_2,!1 = @sid]
+session_nonce_1 = session_nonce[!1 = @sid]
+RESULT event(ServerAcceptsFedAvgUpdate(w,h,n)) ==> event(ClientSignsTx(w,n,h)) is true.
+
+--------------------------------------------------------------
+Verification summary:
+
+Query not attacker(Ks[]) is true.
+
+Query not attacker(SK_client[]) is true.
+
+Query inj-event(ClientAcceptsResync(w,n,ctr,r)) ==> inj-event(RelaySendsResync(w,n,ctr,r)) is true.
+
+Query event(FreshCounterAccepted(w,ctr)) ==> event(RelaySendsResync(w,n,ctr,r)) is true.
+
+Query event(ServerReceivesUpdate(w,m,h,n)) ==> event(ClientGeneratesUpdate(w,m,h,n)) is true.
+
+Query event(ClientVerifiesResyncIntegrity(d,w,n,ctr,r,tau)) ==> event(RelayAuthenticatesResync(d,w,n,ctr,r,tau)) is true.
+
+Query inj-event(ServerVerifiesClientIdentity(w,h,n)) ==> inj-event(ClientSignsTx(w,n,h)) is true.
+
+Query event(ServerAcceptsFedAvgUpdate(w,h,n)) ==> event(ClientSignsTx(w,n,h)) is true.
+
+--------------------------------------------------------------
+
